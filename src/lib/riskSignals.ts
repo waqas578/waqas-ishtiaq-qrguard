@@ -133,6 +133,11 @@ function summaryFor(level: RiskLevel, signalCount: number): string {
   }
 }
 
+function isLoopbackHost(host: string): boolean {
+  const value = host.replace(/^\[|\]$/g, '').toLowerCase()
+  return value === 'localhost' || value === '127.0.0.1' || value === '::1'
+}
+
 function looksLikeIpv4(host: string): boolean {
   const parts = host.split('.')
   if (parts.length !== 4) return false
@@ -326,7 +331,13 @@ export function assessPayloadRisk(rawPayload: string): RiskAssessment {
     }
   }
 
-  if (url.port && url.port !== '80' && url.port !== '443') {
+  // Local Vite demo URLs use ports such as 5173; do not treat those as odd.
+  if (
+    url.port &&
+    url.port !== '80' &&
+    url.port !== '443' &&
+    !isLoopbackHost(host)
+  ) {
     pushSignal(
       signals,
       'odd-port',
@@ -423,7 +434,7 @@ export function assessWithRedirects(
       'high',
       'Started on https but the final URL is http, so the visit would not stay encrypted.',
     )
-  } else if (finalScheme === 'http') {
+  } else if (finalScheme === 'http' && hopCount > 0) {
     pushSignal(
       signals,
       'redirect-insecure-final',

@@ -105,6 +105,13 @@ describe('assessPayloadRisk', () => {
     expect(result.level).toBe('medium')
     expect(result.signals.some((s) => s.id === 'odd-port')).toBe(true)
   })
+
+  it('does not flag the Vite localhost port as an odd port', () => {
+    const result = assessPayloadRisk('http://localhost:5173/demo-redirect/start')
+
+    expect(result.signals.some((s) => s.id === 'odd-port')).toBe(false)
+    expect(result.signals.some((s) => s.id === 'insecure-http')).toBe(true)
+  })
 })
 
 describe('assessWithRedirects', () => {
@@ -156,6 +163,52 @@ describe('assessWithRedirects', () => {
 
     expect(LEVEL_AT_LEAST_MEDIUM(result.level)).toBe(true)
     expect(result.signals.some((s) => s.id === 'insecure-http')).toBe(true)
+    expect(result.signals.some((s) => s.id === 'redirect-insecure-final')).toBe(true)
+  })
+
+  it('does not repeat the http warning when there were no redirects', () => {
+    const result = assessWithRedirects('http://example.com/', {
+      status: 'ok',
+      startUrl: 'http://example.com/',
+      finalUrl: 'http://example.com/',
+      via: 'local-helper',
+      hops: [{ url: 'http://example.com/', status: 200, location: null }],
+    })
+
+    expect(result.level).toBe('medium')
+    expect(result.signals.some((s) => s.id === 'insecure-http')).toBe(true)
+    expect(result.signals.some((s) => s.id === 'redirect-insecure-final')).toBe(false)
+  })
+
+  it('keeps the local redirect demo at medium (http + host change)', () => {
+    const result = assessWithRedirects('http://localhost:5173/demo-redirect/start', {
+      status: 'ok',
+      startUrl: 'http://localhost:5173/demo-redirect/start',
+      finalUrl: 'https://example.com/qrguard-redirect-final',
+      via: 'browser',
+      hops: [
+        {
+          url: 'http://localhost:5173/demo-redirect/start',
+          status: 302,
+          location: 'http://localhost:5173/demo-redirect/hop',
+        },
+        {
+          url: 'http://localhost:5173/demo-redirect/hop',
+          status: 302,
+          location: 'https://example.com/qrguard-redirect-final',
+        },
+        {
+          url: 'https://example.com/qrguard-redirect-final',
+          status: 404,
+          location: null,
+        },
+      ],
+    })
+
+    expect(result.level).toBe('medium')
+    expect(result.signals.some((s) => s.id === 'odd-port')).toBe(false)
+    expect(result.signals.some((s) => s.id === 'insecure-http')).toBe(true)
+    expect(result.signals.some((s) => s.id === 'redirect-cross-host')).toBe(true)
   })
 
   it('raises stacked medium signals to high', () => {
