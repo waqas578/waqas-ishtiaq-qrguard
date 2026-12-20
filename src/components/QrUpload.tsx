@@ -192,6 +192,7 @@ export function QrUpload() {
 
         {result?.ok && (
           <DecodedResultPanel
+            key={result.data}
             payload={result.data}
             copied={copied}
             onCopy={() => void copyDestination()}

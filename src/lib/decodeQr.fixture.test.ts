@@ -36,6 +36,24 @@ describe('decodeQrFromImageData (fixture QR images)', () => {
     })
   })
 
+  it('decodes the http demo QR fixture', () => {
+    const result = decodeQrFromImageData(loadPngAsImageData('http-qr.png'))
+
+    expect(result).toEqual({
+      ok: true,
+      data: 'http://example.com/',
+    })
+  })
+
+  it('decodes the local redirect demo QR fixture', () => {
+    const result = decodeQrFromImageData(loadPngAsImageData('redirect-qr.png'))
+
+    expect(result).toEqual({
+      ok: true,
+      data: 'http://localhost:5173/demo-redirect/start',
+    })
+  })
+
   it('returns a clear error for a blank image with no QR code', () => {
     const result = decodeQrFromImageData(loadPngAsImageData('blank-no-qr.png'))
 

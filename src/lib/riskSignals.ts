@@ -1,13 +1,22 @@
+import {
+  hostnameOfUrl,
+  schemeOfUrl,
+  type RedirectCheck,
+} from './redirectChain'
+
 export type RiskLevel = 'low' | 'medium' | 'high'
 
 export type RiskSignal = {
   id: string
   level: RiskLevel
   reason: string
+  points: number
 }
 
 export type RiskAssessment = {
   level: RiskLevel
+  score: number
+  maxScore: number
   signals: RiskSignal[]
   reasons: string[]
   summary: string
@@ -18,6 +27,9 @@ const LEVEL_SCORE: Record<RiskLevel, number> = {
   medium: 2,
   high: 3,
 }
+
+const MAX_SCORE = 100
+const STACKED_HIGH_SCORE = 60
 
 /** Common public URL shorteners — often hide the real destination. */
 const SHORTENER_HOSTS = new Set([
@@ -71,6 +83,20 @@ const SUSPICIOUS_HOST_HINTS = [
   'bank-',
 ]
 
+const ZERO_POINT_IDS = new Set([
+  'https-ok',
+  'plain-text',
+  'redirect-unresolved',
+  'redirect-skipped',
+])
+
+function pointsFor(id: string, level: RiskLevel): number {
+  if (ZERO_POINT_IDS.has(id)) return 0
+  if (level === 'high') return 45
+  if (level === 'medium') return 20
+  return 5
+}
+
 function highestLevel(signals: RiskSignal[]): RiskLevel {
   let best: RiskLevel = 'low'
   for (const signal of signals) {
@@ -79,6 +105,18 @@ function highestLevel(signals: RiskSignal[]): RiskLevel {
     }
   }
   return best
+}
+
+function scoreOf(signals: RiskSignal[]): number {
+  const total = signals.reduce((sum, signal) => sum + signal.points, 0)
+  return Math.min(MAX_SCORE, total)
+}
+
+function levelFrom(signals: RiskSignal[]): RiskLevel {
+  const highest = highestLevel(signals)
+  if (highest === 'high') return 'high'
+  if (scoreOf(signals) >= STACKED_HIGH_SCORE) return 'high'
+  return highest
 }
 
 function summaryFor(level: RiskLevel, signalCount: number): string {
@@ -128,7 +166,20 @@ function pushSignal(
   reason: string,
 ) {
   if (signals.some((s) => s.id === id)) return
-  signals.push({ id, level, reason })
+  signals.push({ id, level, reason, points: pointsFor(id, level) })
+}
+
+function finish(signals: RiskSignal[]): RiskAssessment {
+  const warningCount = signals.filter((s) => !ZERO_POINT_IDS.has(s.id)).length
+  const level = levelFrom(signals)
+  return {
+    level,
+    score: scoreOf(signals),
+    maxScore: MAX_SCORE,
+    signals,
+    reasons: signals.map((s) => s.reason),
+    summary: summaryFor(level, warningCount),
+  }
 }
 
 /**
@@ -141,13 +192,7 @@ export function assessPayloadRisk(rawPayload: string): RiskAssessment {
 
   if (!payload) {
     pushSignal(signals, 'empty', 'medium', 'Decoded payload is empty.')
-    const level = highestLevel(signals)
-    return {
-      level,
-      signals,
-      reasons: signals.map((s) => s.reason),
-      summary: summaryFor(level, signals.length),
-    }
+    return finish(signals)
   }
 
   // Plain text (no scheme and no URL-like shape)
@@ -164,13 +209,7 @@ export function assessPayloadRisk(rawPayload: string): RiskAssessment {
       'low',
       'Payload is plain text, not a website URL.',
     )
-    const level = highestLevel(signals)
-    return {
-      level,
-      signals,
-      reasons: signals.map((s) => s.reason),
-      summary: summaryFor(level, signals.length),
-    }
+    return finish(signals)
   }
 
   let url: URL
@@ -185,13 +224,7 @@ export function assessPayloadRisk(rawPayload: string): RiskAssessment {
       'medium',
       'Payload looks URL-like but could not be parsed cleanly.',
     )
-    const level = highestLevel(signals)
-    return {
-      level,
-      signals,
-      reasons: signals.map((s) => s.reason),
-      summary: summaryFor(level, signals.length),
-    }
+    return finish(signals)
   }
 
   const scheme = url.protocol.replace(/:$/, '').toLowerCase()
@@ -331,13 +364,110 @@ export function assessPayloadRisk(rawPayload: string): RiskAssessment {
     )
   }
 
-  const level = highestLevel(signals)
-  return {
-    level,
-    signals,
-    reasons: signals.map((s) => s.reason),
-    summary: summaryFor(level, signals.filter((s) => s.id !== 'https-ok').length),
+  return finish(signals)
+}
+
+function mergeSignals(base: RiskSignal[], extra: RiskSignal[]): RiskSignal[] {
+  const merged = [...base]
+  for (const signal of extra) {
+    if (merged.some((existing) => existing.id === signal.id)) continue
+    merged.push(signal)
   }
+  return merged
+}
+
+/**
+ * Fold redirect findings into the lexical score.
+ * If the hop check failed, keep the original rank and add a clear note.
+ */
+export function assessWithRedirects(
+  rawPayload: string,
+  redirect: RedirectCheck | null,
+): RiskAssessment {
+  const base = assessPayloadRisk(rawPayload)
+  if (!redirect || redirect.status === 'skipped') {
+    return base
+  }
+
+  const signals = [...base.signals.filter((s) => s.id !== 'https-ok')]
+
+  if (redirect.status === 'blocked') {
+    pushSignal(
+      signals,
+      'redirect-unresolved',
+      'low',
+      'Redirects could not be followed, so ranking uses the decoded text only.',
+    )
+    return finish(signals.length > 0 ? signals : base.signals)
+  }
+
+  const startHost = hostnameOfUrl(redirect.startUrl)
+  const finalHost = hostnameOfUrl(redirect.finalUrl)
+  const startScheme = schemeOfUrl(redirect.startUrl)
+  const finalScheme = schemeOfUrl(redirect.finalUrl)
+  const hopCount = Math.max(0, redirect.hops.length - 1)
+
+  if (startHost && finalHost && startHost !== finalHost) {
+    pushSignal(
+      signals,
+      'redirect-cross-host',
+      'medium',
+      `Redirects to a different host (${startHost} → ${finalHost}).`,
+    )
+  }
+
+  if (startScheme === 'https' && finalScheme === 'http') {
+    pushSignal(
+      signals,
+      'redirect-https-downgrade',
+      'high',
+      'Started on https but the final URL is http, so the visit would not stay encrypted.',
+    )
+  } else if (finalScheme === 'http') {
+    pushSignal(
+      signals,
+      'redirect-insecure-final',
+      'medium',
+      'The final URL after redirects uses http, not https.',
+    )
+  }
+
+  if (hopCount >= 3) {
+    pushSignal(
+      signals,
+      'redirect-many-hops',
+      'medium',
+      `Followed ${hopCount} redirects before the final URL.`,
+    )
+  }
+
+  const finalRisk = assessPayloadRisk(redirect.finalUrl)
+  const finalSignals = finalRisk.signals
+    .filter((s) => s.id !== 'https-ok' && s.id !== 'plain-text')
+    .map((s) => ({
+      ...s,
+      id: `final-${s.id}`,
+      reason: `Final URL: ${s.reason}`,
+    }))
+
+  // Avoid repeating the same http warning already covered by redirect-insecure-final
+  const filteredFinal = finalSignals.filter((s) => {
+    if (s.id === 'final-insecure-http' && signals.some((x) => x.id === 'insecure-http' || x.id === 'redirect-insecure-final' || x.id === 'redirect-https-downgrade')) {
+      return false
+    }
+    return true
+  })
+
+  const merged = mergeSignals(signals, filteredFinal)
+  if (merged.length === 0) {
+    pushSignal(
+      merged,
+      'https-ok',
+      'low',
+      'Looks like a normal https URL with no extra warning signs.',
+    )
+  }
+  return finish(merged)
 }
 
 export function riskLevelLabel(level: RiskLevel): string {

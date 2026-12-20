@@ -205,6 +205,8 @@ export function QrCamera() {
       <p className="upload-lead">
         Point the camera at a QR code. QRGuard decodes it locally, shows the
         destination and risk rank, and does not open the link for you.
+        Camera access needs HTTPS or localhost; a phone on plain HTTP often
+        cannot use the camera.
       </p>
 
       {!support.ok && (
@@ -270,6 +272,7 @@ export function QrCamera() {
 
         {payload && (
           <DecodedResultPanel
+            key={payload}
             payload={payload}
             copied={copied}
             onCopy={() => void copyDestination()}

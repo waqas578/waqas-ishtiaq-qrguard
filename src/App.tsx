@@ -24,7 +24,7 @@ function App() {
           Student: Waqas Ishtiaq · Supervisors: Ivy Wong, Beta Yip
         </p>
         <p className="footer__note">
-          Sprint 2 — upload or live camera decode, client-side risk signals
+          Sprint 3 — redirect / final URL checks plus a clearer risk score
           (links are never opened automatically)
         </p>
       </footer>

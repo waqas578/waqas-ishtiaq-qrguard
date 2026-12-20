@@ -422,6 +422,73 @@
   margin-top: 0.25rem;
 }
 
+.risk__score {
+  margin: 0 0 0.4rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.risk__signal-meta {
+  font-weight: 600;
+  color: var(--ink);
+  text-transform: capitalize;
+}
+
+.redirect {
+  margin-top: 1rem;
+  padding: 0.85rem 0.95rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--border);
+  background: #fff;
+}
+
+.redirect__header {
+  margin-bottom: 0.4rem;
+}
+
+.redirect__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 0.98rem;
+  color: var(--ink);
+}
+
+.redirect__status {
+  margin: 0 0 0.5rem;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  color: var(--ink);
+}
+
+.redirect__status--blocked {
+  color: var(--caution);
+  font-weight: 600;
+}
+
+.redirect__hops {
+  margin: 0.65rem 0 0;
+  padding-left: 1.2rem;
+  color: var(--muted);
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+
+.redirect__hops li + li {
+  margin-top: 0.45rem;
+}
+
+.redirect__hop-url,
+.redirect__hop-meta {
+  display: block;
+  word-break: break-all;
+}
+
+.redirect__hop-url {
+  font-family: var(--font-mono);
+  color: var(--ink);
+}
+
 .footer {
   margin-top: 0.5rem;
   padding-top: 1.25rem;
@@ -443,10 +510,31 @@
 
 @media (max-width: 480px) {
   .app {
-    padding-top: 1.75rem;
+    padding: 1.5rem 0.9rem 2.25rem;
   }
 
   .dropzone {
     min-height: 8.5rem;
+    padding: 1.1rem;
+  }
+
+  .result,
+  .risk,
+  .redirect {
+    padding: 0.8rem 0.85rem;
+  }
+
+  .risk__header,
+  .result__header {
+    flex-wrap: wrap;
+  }
+
+  .btn {
+    width: 100%;
+  }
+
+  .camera-controls .btn {
+    width: auto;
+    flex: 1 1 8rem;
   }
 }
