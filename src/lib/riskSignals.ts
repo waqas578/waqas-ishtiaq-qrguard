@@ -138,7 +138,8 @@ function scoreOf(signals: RiskSignal[]): number {
   return Math.min(MAX_SCORE, total)
 }
 
-function levelFromScore(score: number): RiskLevel {
+/** Map a total score onto low / medium / high. */
+export function riskLevelFromScore(score: number): RiskLevel {
   if (score >= HIGH_BAND_MIN) return 'high'
   if (score >= MEDIUM_BAND_MIN) return 'medium'
   return 'low'
@@ -215,7 +216,7 @@ function finish(signals: RiskSignal[]): RiskAssessment {
     (s) => !ZERO_POINT_IDS.has(baseSignalId(s.id)),
   ).length
   const score = scoreOf(capped)
-  const level = levelFromScore(score)
+  const level = riskLevelFromScore(score)
   return {
     level,
     score,
