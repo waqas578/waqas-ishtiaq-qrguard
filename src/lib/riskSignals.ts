@@ -22,14 +22,44 @@ export type RiskAssessment = {
   summary: string
 }
 
-const LEVEL_SCORE: Record<RiskLevel, number> = {
-  low: 1,
-  medium: 2,
-  high: 3,
-}
+/** Score is out of 100. Extra points above this are dropped from later reasons. */
+export const MAX_SCORE = 100
 
-const MAX_SCORE = 100
-const STACKED_HIGH_SCORE = 60
+/** Rank is taken from the total score, not from the worst single signal. */
+export const MEDIUM_BAND_MIN = 20
+export const HIGH_BAND_MIN = 45
+
+/**
+ * Named point values for each signal.
+ * Medium warnings are 20 so one of them lands in the medium band.
+ * High warnings are 45 so one of them lands in the high band.
+ * Info notes add 0 so a normal https URL stays at 0 / low.
+ */
+export const SIGNAL_WEIGHTS: Record<string, number> = {
+  empty: 20,
+  'plain-text': 0,
+  unparseable: 20,
+  'dangerous-scheme': 45,
+  'odd-scheme': 20,
+  'insecure-http': 20,
+  'unknown-scheme': 20,
+  'at-sign': 45,
+  'ip-host': 45,
+  punycode: 45,
+  shortener: 20,
+  'many-subdomains': 20,
+  'suspicious-host': 45,
+  'odd-port': 20,
+  'long-payload': 20,
+  'heavy-encoding': 20,
+  'https-ok': 0,
+  'redirect-unresolved': 0,
+  'redirect-skipped': 0,
+  'redirect-cross-host': 20,
+  'redirect-https-downgrade': 45,
+  'redirect-insecure-final': 20,
+  'redirect-many-hops': 20,
+}
 
 /** Common public URL shorteners — often hide the real destination. */
 const SHORTENER_HOSTS = new Set([
@@ -90,21 +120,17 @@ const ZERO_POINT_IDS = new Set([
   'redirect-skipped',
 ])
 
-function pointsFor(id: string, level: RiskLevel): number {
-  if (ZERO_POINT_IDS.has(id)) return 0
-  if (level === 'high') return 45
-  if (level === 'medium') return 20
-  return 5
+function baseSignalId(id: string): string {
+  return id.startsWith('final-') ? id.slice('final-'.length) : id
 }
 
-function highestLevel(signals: RiskSignal[]): RiskLevel {
-  let best: RiskLevel = 'low'
-  for (const signal of signals) {
-    if (LEVEL_SCORE[signal.level] > LEVEL_SCORE[best]) {
-      best = signal.level
-    }
-  }
-  return best
+function pointsFor(id: string, level: RiskLevel): number {
+  const key = baseSignalId(id)
+  if (key in SIGNAL_WEIGHTS) return SIGNAL_WEIGHTS[key]
+  if (ZERO_POINT_IDS.has(key)) return 0
+  if (level === 'high') return HIGH_BAND_MIN
+  if (level === 'medium') return MEDIUM_BAND_MIN
+  return 0
 }
 
 function scoreOf(signals: RiskSignal[]): number {
@@ -112,11 +138,20 @@ function scoreOf(signals: RiskSignal[]): number {
   return Math.min(MAX_SCORE, total)
 }
 
-function levelFrom(signals: RiskSignal[]): RiskLevel {
-  const highest = highestLevel(signals)
-  if (highest === 'high') return 'high'
-  if (scoreOf(signals) >= STACKED_HIGH_SCORE) return 'high'
-  return highest
+function levelFromScore(score: number): RiskLevel {
+  if (score >= HIGH_BAND_MIN) return 'high'
+  if (score >= MEDIUM_BAND_MIN) return 'medium'
+  return 'low'
+}
+
+/** Keep listed reason points adding up to the shown score. */
+function capSignalPoints(signals: RiskSignal[]): RiskSignal[] {
+  let remaining = MAX_SCORE
+  return signals.map((signal) => {
+    const points = Math.min(signal.points, remaining)
+    remaining -= points
+    return points === signal.points ? signal : { ...signal, points }
+  })
 }
 
 function summaryFor(level: RiskLevel, signalCount: number): string {
@@ -175,14 +210,18 @@ function pushSignal(
 }
 
 function finish(signals: RiskSignal[]): RiskAssessment {
-  const warningCount = signals.filter((s) => !ZERO_POINT_IDS.has(s.id)).length
-  const level = levelFrom(signals)
+  const capped = capSignalPoints(signals)
+  const warningCount = capped.filter(
+    (s) => !ZERO_POINT_IDS.has(baseSignalId(s.id)),
+  ).length
+  const score = scoreOf(capped)
+  const level = levelFromScore(score)
   return {
     level,
-    score: scoreOf(signals),
+    score,
     maxScore: MAX_SCORE,
-    signals,
-    reasons: signals.map((s) => s.reason),
+    signals: capped,
+    reasons: capped.map((s) => s.reason),
     summary: summaryFor(level, warningCount),
   }
 }
